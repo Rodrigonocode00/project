@@ -1,304 +1,414 @@
-// ============ Estado da Aplicação ============
-const APP_KEY = 'calorie-tracker';
-let currentDate = new Date();
-let dailyGoal = 2000;
-let selectedFood = null;
+// ===== State =====
+const STORAGE_KEY = 'stockTracker.v1';
 
-// ============ Utilidades ============
-function formatDate(date) {
-    return date.toISOString().split('T')[0];
+const state = {
+    portfolios: {},        // { [id]: { id, name, transactions: [] } }
+    activePortfolioId: null,
+    prices: {},            // { TICKER: { price, date, time } }
+    lastUpdate: null,
+};
+
+function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
-function formatDateDisplay(date) {
-    const options = { weekday: 'short', day: 'numeric', month: 'short' };
-    return date.toLocaleDateString('pt-BR', options);
-}
-
-function getStorageKey(date) {
-    return `${APP_KEY}-${formatDate(date)}`;
-}
-
-function loadDayData(date) {
-    const key = getStorageKey(date);
-    const data = localStorage.getItem(key);
-    return data ? JSON.parse(data) : { meals: { cafe: [], almoco: [], jantar: [], lanches: [] } };
-}
-
-function saveDayData(date, data) {
-    const key = getStorageKey(date);
-    localStorage.setItem(key, JSON.stringify(data));
-}
-
-function loadGoal() {
-    const goal = localStorage.getItem(`${APP_KEY}-goal`);
-    return goal ? parseInt(goal) : 2000;
-}
-
-function saveGoal(goal) {
-    localStorage.setItem(`${APP_KEY}-goal`, goal.toString());
-}
-
-// ============ Cálculos ============
-function calculateDayTotals(data) {
-    let totalCalories = 0;
-    let totalProtein = 0;
-    let totalCarbs = 0;
-    let totalFat = 0;
-
-    for (const meal of Object.values(data.meals)) {
-        for (const item of meal) {
-            const factor = item.quantity / 100;
-            totalCalories += Math.round(item.calories * factor);
-            totalProtein += item.protein * factor;
-            totalCarbs += item.carbs * factor;
-            totalFat += item.fat * factor;
-        }
+function load() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        Object.assign(state, data);
+    } catch (e) {
+        console.warn('Falha a carregar estado:', e);
     }
-
-    return {
-        calories: totalCalories,
-        protein: Math.round(totalProtein),
-        carbs: Math.round(totalCarbs),
-        fat: Math.round(totalFat),
-    };
 }
 
-function calculateMealCalories(items) {
-    return items.reduce((sum, item) => {
-        return sum + Math.round(item.calories * (item.quantity / 100));
-    }, 0);
+function save() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        portfolios: state.portfolios,
+        activePortfolioId: state.activePortfolioId,
+        prices: state.prices,
+        lastUpdate: state.lastUpdate,
+    }));
 }
 
-// ============ Renderização ============
-function updateUI() {
-    const data = loadDayData(currentDate);
-    const totals = calculateDayTotals(data);
-
-    // Data
-    document.getElementById('current-date').textContent = formatDateDisplay(currentDate);
-
-    // Anel de progresso
-    const ring = document.getElementById('calorie-ring');
-    const circumference = 2 * Math.PI * 54; // r=54
-    const progress = Math.min(totals.calories / dailyGoal, 1);
-    ring.style.strokeDashoffset = circumference * (1 - progress);
-
-    if (totals.calories > dailyGoal) {
-        ring.classList.add('over');
-    } else {
-        ring.classList.remove('over');
+function ensureInitialPortfolio() {
+    if (Object.keys(state.portfolios).length === 0) {
+        const id = uid();
+        state.portfolios[id] = { id, name: 'Principal', transactions: [] };
+        state.activePortfolioId = id;
     }
+    if (!state.portfolios[state.activePortfolioId]) {
+        state.activePortfolioId = Object.keys(state.portfolios)[0];
+    }
+}
 
-    // Números
-    document.getElementById('calories-consumed').textContent = totals.calories;
-    document.getElementById('calories-goal').textContent = dailyGoal;
-    document.getElementById('total-protein').textContent = `${totals.protein}g`;
-    document.getElementById('total-carbs').textContent = `${totals.carbs}g`;
-    document.getElementById('total-fat').textContent = `${totals.fat}g`;
+function getActivePortfolio() {
+    return state.portfolios[state.activePortfolioId];
+}
 
-    // Refeições
-    const mealTypes = ['cafe', 'almoco', 'jantar', 'lanches'];
-    for (const mealType of mealTypes) {
-        const items = data.meals[mealType];
-        const container = document.getElementById(`${mealType}-items`);
-        const caloriesEl = document.getElementById(`${mealType}-calories`);
-
-        caloriesEl.textContent = `${calculateMealCalories(items)} kcal`;
-
-        if (items.length === 0) {
-            container.innerHTML = '<div class="empty-meal">Nenhum alimento adicionado</div>';
+// ===== Computações =====
+// Calcula posições agregadas a partir do histórico de transações.
+// Vendas reduzem a quantidade ao preço médio de compra, mantendo o cost basis proporcional.
+function computePositions(transactions) {
+    const positions = {};
+    const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date));
+    for (const tx of sorted) {
+        const t = tx.ticker.toUpperCase();
+        if (!positions[t]) positions[t] = { ticker: t, quantity: 0, costBasis: 0, realizedPL: 0 };
+        const p = positions[t];
+        if (tx.type === 'BUY') {
+            p.quantity += tx.quantity;
+            p.costBasis += tx.quantity * tx.price;
         } else {
-            container.innerHTML = items.map((item, index) => `
-                <div class="meal-item">
-                    <div class="meal-item-info">
-                        <div class="meal-item-name">${item.name}</div>
-                        <div class="meal-item-detail">${item.quantity}g · P:${Math.round(item.protein * item.quantity / 100)}g · C:${Math.round(item.carbs * item.quantity / 100)}g · G:${Math.round(item.fat * item.quantity / 100)}g</div>
-                    </div>
-                    <span class="meal-item-calories">${Math.round(item.calories * item.quantity / 100)} kcal</span>
-                    <button class="btn-remove" data-meal="${mealType}" data-index="${index}">&times;</button>
-                </div>
-            `).join('');
+            const avgPrice = p.quantity > 0 ? p.costBasis / p.quantity : 0;
+            const sellQty = Math.min(tx.quantity, p.quantity);
+            p.realizedPL += sellQty * (tx.price - avgPrice);
+            p.costBasis -= sellQty * avgPrice;
+            p.quantity -= sellQty;
+            if (p.quantity < 1e-9) {
+                p.quantity = 0;
+                p.costBasis = 0;
+            }
         }
     }
-
-    // Meta no settings
-    document.getElementById('goal-input').value = dailyGoal;
+    return Object.values(positions).filter(p => p.quantity > 0);
 }
 
-// ============ Busca de Alimentos ============
-function searchFoods(query) {
-    if (!query || query.length < 2) return [];
-    const lower = query.toLowerCase();
-    return FOOD_DATABASE.filter(food =>
-        food.name.toLowerCase().includes(lower) ||
-        food.category.toLowerCase().includes(lower)
-    ).slice(0, 10);
+function fmtMoney(v) {
+    const sign = v < 0 ? '-' : '';
+    return `${sign}€${Math.abs(v).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function renderSearchResults(results) {
-    const container = document.getElementById('search-results');
-    if (results.length === 0) {
-        container.classList.add('hidden');
+function fmtPct(v) {
+    return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+}
+
+function fmtQty(v) {
+    return v.toLocaleString('pt-PT', { maximumFractionDigits: 6 });
+}
+
+// ===== Render =====
+function renderPortfolioSelect() {
+    const sel = document.getElementById('portfolio-select');
+    sel.innerHTML = '';
+    for (const p of Object.values(state.portfolios)) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        if (p.id === state.activePortfolioId) opt.selected = true;
+        sel.appendChild(opt);
+    }
+}
+
+function renderSummary(positions) {
+    let invested = 0, market = 0;
+    for (const p of positions) {
+        invested += p.costBasis;
+        const price = state.prices[p.ticker]?.price;
+        if (price) market += p.quantity * price;
+    }
+    const pl = market - invested;
+    const ret = invested > 0 ? (pl / invested) * 100 : 0;
+
+    document.getElementById('market-value').textContent = fmtMoney(market);
+    document.getElementById('invested-value').textContent = fmtMoney(invested);
+    const plEl = document.getElementById('total-pl');
+    plEl.textContent = fmtMoney(pl);
+    plEl.className = 'stat-value ' + (pl >= 0 ? 'positive' : 'negative');
+    const retEl = document.getElementById('total-return');
+    retEl.textContent = fmtPct(ret);
+    retEl.className = 'stat-value ' + (ret >= 0 ? 'positive' : 'negative');
+
+    const lu = document.getElementById('last-update');
+    lu.textContent = state.lastUpdate ? `Atualizado: ${new Date(state.lastUpdate).toLocaleString('pt-PT')}` : '';
+}
+
+function renderPositions(positions) {
+    const tbody = document.getElementById('positions-tbody');
+    const empty = document.getElementById('no-positions');
+    tbody.innerHTML = '';
+    if (positions.length === 0) {
+        empty.classList.remove('hidden');
+        return;
+    }
+    empty.classList.add('hidden');
+
+    for (const p of positions) {
+        const avg = p.costBasis / p.quantity;
+        const priceData = state.prices[p.ticker];
+        const price = priceData?.price;
+        const value = price ? p.quantity * price : null;
+        const pl = value !== null ? value - p.costBasis : null;
+        const plPct = pl !== null && p.costBasis > 0 ? (pl / p.costBasis) * 100 : null;
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td class="ticker">${p.ticker}</td>
+            <td>${fmtQty(p.quantity)}</td>
+            <td>${fmtMoney(avg)}</td>
+            <td>${price ? fmtMoney(price) : '<span class="muted">—</span>'}</td>
+            <td>${value !== null ? fmtMoney(value) : '<span class="muted">—</span>'}</td>
+            <td class="${pl === null ? '' : pl >= 0 ? 'positive' : 'negative'}">${pl !== null ? fmtMoney(pl) : '<span class="muted">—</span>'}</td>
+            <td class="${plPct === null ? '' : plPct >= 0 ? 'positive' : 'negative'}">${plPct !== null ? fmtPct(plPct) : '<span class="muted">—</span>'}</td>
+        `;
+        tbody.appendChild(tr);
+    }
+}
+
+function renderTransactions() {
+    const tbody = document.getElementById('transactions-tbody');
+    const empty = document.getElementById('no-transactions');
+    const portfolio = getActivePortfolio();
+    tbody.innerHTML = '';
+    if (!portfolio || portfolio.transactions.length === 0) {
+        empty.classList.remove('hidden');
+        return;
+    }
+    empty.classList.add('hidden');
+
+    const sorted = [...portfolio.transactions].sort((a, b) => b.date.localeCompare(a.date));
+    for (const tx of sorted) {
+        const tr = document.createElement('tr');
+        const total = tx.quantity * tx.price;
+        tr.innerHTML = `
+            <td>${tx.date}</td>
+            <td class="${tx.type === 'BUY' ? 'tx-type-buy' : 'tx-type-sell'}">${tx.type === 'BUY' ? 'Compra' : 'Venda'}</td>
+            <td class="ticker">${tx.ticker}</td>
+            <td>${fmtQty(tx.quantity)}</td>
+            <td>${fmtMoney(tx.price)}</td>
+            <td>${fmtMoney(total)}</td>
+            <td><button class="delete-tx" data-id="${tx.id}" title="Eliminar">×</button></td>
+        `;
+        tbody.appendChild(tr);
+    }
+
+    tbody.querySelectorAll('.delete-tx').forEach(btn => {
+        btn.addEventListener('click', () => deleteTransaction(btn.dataset.id));
+    });
+}
+
+function render() {
+    renderPortfolioSelect();
+    const portfolio = getActivePortfolio();
+    const positions = portfolio ? computePositions(portfolio.transactions) : [];
+    renderSummary(positions);
+    renderPositions(positions);
+    renderTransactions();
+}
+
+// ===== Ações =====
+async function refreshPrices() {
+    const portfolio = getActivePortfolio();
+    if (!portfolio) return;
+    const tickers = [...new Set(portfolio.transactions.map(t => t.ticker.toUpperCase()))];
+    if (tickers.length === 0) return;
+
+    const btn = document.getElementById('refresh-prices');
+    btn.disabled = true;
+    btn.textContent = '⏳ A atualizar...';
+
+    try {
+        const results = await fetchQuotes(tickers);
+        for (const [ticker, data] of Object.entries(results)) {
+            if (!data.error) state.prices[ticker] = data;
+        }
+        state.lastUpdate = Date.now();
+        save();
+        render();
+        const failed = Object.entries(results).filter(([, d]) => d.error).map(([t]) => t);
+        if (failed.length) {
+            alert(`Não foi possível obter preço para: ${failed.join(', ')}`);
+        }
+    } catch (e) {
+        alert(`Erro ao obter preços: ${e.message}`);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '🔄 Atualizar preços';
+    }
+}
+
+function deleteTransaction(id) {
+    const portfolio = getActivePortfolio();
+    if (!portfolio) return;
+    if (!confirm('Eliminar esta transação?')) return;
+    portfolio.transactions = portfolio.transactions.filter(t => t.id !== id);
+    save();
+    render();
+}
+
+// ===== Modal: transações =====
+function openTxModal() {
+    document.getElementById('tx-type').value = 'BUY';
+    document.getElementById('tx-date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('tx-ticker').value = '';
+    document.getElementById('tx-quantity').value = '';
+    document.getElementById('tx-price').value = '';
+    document.getElementById('tx-error').classList.add('hidden');
+    updateTxPreview();
+    document.getElementById('tx-modal').classList.remove('hidden');
+    document.getElementById('tx-ticker').focus();
+}
+
+function closeTxModal() {
+    document.getElementById('tx-modal').classList.add('hidden');
+}
+
+function updateTxPreview() {
+    const q = parseFloat(document.getElementById('tx-quantity').value) || 0;
+    const p = parseFloat(document.getElementById('tx-price').value) || 0;
+    document.getElementById('tx-total-preview').textContent = fmtMoney(q * p);
+}
+
+async function fetchPriceForModal() {
+    const ticker = document.getElementById('tx-ticker').value.trim();
+    const errEl = document.getElementById('tx-error');
+    errEl.classList.add('hidden');
+    if (!ticker) {
+        errEl.textContent = 'Insere um ticker primeiro';
+        errEl.classList.remove('hidden');
+        return;
+    }
+    const btn = document.getElementById('tx-fetch-price');
+    btn.disabled = true;
+    btn.textContent = 'A obter...';
+    try {
+        const q = await fetchQuote(ticker);
+        document.getElementById('tx-price').value = q.price.toFixed(2);
+        updateTxPreview();
+    } catch (e) {
+        errEl.textContent = e.message;
+        errEl.classList.remove('hidden');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Obter preço atual';
+    }
+}
+
+function saveTx() {
+    const errEl = document.getElementById('tx-error');
+    errEl.classList.add('hidden');
+
+    const type = document.getElementById('tx-type').value;
+    const date = document.getElementById('tx-date').value;
+    const ticker = document.getElementById('tx-ticker').value.trim().toUpperCase();
+    const quantity = parseFloat(document.getElementById('tx-quantity').value);
+    const price = parseFloat(document.getElementById('tx-price').value);
+
+    if (!date || !ticker || !(quantity > 0) || !(price > 0)) {
+        errEl.textContent = 'Preenche todos os campos com valores válidos.';
+        errEl.classList.remove('hidden');
         return;
     }
 
-    container.innerHTML = results.map((food, i) => `
-        <div class="search-item" data-index="${i}">
-            <span class="search-item-name">${food.name}</span>
-            <span class="search-item-cal">${food.calories} kcal/100g</span>
-        </div>
-    `).join('');
-
-    container.classList.remove('hidden');
-
-    // Eventos de clique
-    container.querySelectorAll('.search-item').forEach((el, i) => {
-        el.addEventListener('click', () => openAddModal(results[i]));
-    });
-}
-
-// ============ Modal ============
-function openAddModal(food) {
-    selectedFood = food;
-    document.getElementById('modal-food-name').textContent = food.name;
-    document.getElementById('modal-food-info').textContent =
-        `Por 100g: ${food.calories} kcal · P:${food.protein}g · C:${food.carbs}g · G:${food.fat}g`;
-    document.getElementById('modal-quantity').value = 100;
-    updateModalPreview();
-    document.getElementById('add-modal').classList.remove('hidden');
-    document.getElementById('food-search').value = '';
-    document.getElementById('search-results').classList.add('hidden');
-
-    // Auto-selecionar refeição baseada na hora
-    const hour = new Date().getHours();
-    let meal = 'lanches';
-    if (hour >= 5 && hour < 10) meal = 'cafe';
-    else if (hour >= 10 && hour < 15) meal = 'almoco';
-    else if (hour >= 17 && hour < 22) meal = 'jantar';
-    document.getElementById('modal-meal').value = meal;
-}
-
-function updateModalPreview() {
-    if (!selectedFood) return;
-    const qty = parseInt(document.getElementById('modal-quantity').value) || 0;
-    const cal = Math.round(selectedFood.calories * qty / 100);
-    document.getElementById('modal-calories-preview').textContent = cal;
-}
-
-function addFoodToMeal() {
-    if (!selectedFood) return;
-    const quantity = parseInt(document.getElementById('modal-quantity').value) || 100;
-    const mealType = document.getElementById('modal-meal').value;
-
-    const data = loadDayData(currentDate);
-    data.meals[mealType].push({
-        name: selectedFood.name,
-        calories: selectedFood.calories,
-        protein: selectedFood.protein,
-        carbs: selectedFood.carbs,
-        fat: selectedFood.fat,
-        quantity: quantity,
-    });
-
-    saveDayData(currentDate, data);
-    closeModal();
-    updateUI();
-}
-
-function closeModal() {
-    document.getElementById('add-modal').classList.add('hidden');
-    selectedFood = null;
-}
-
-function removeFood(mealType, index) {
-    const data = loadDayData(currentDate);
-    data.meals[mealType].splice(index, 1);
-    saveDayData(currentDate, data);
-    updateUI();
-}
-
-// ============ Navegação de Data ============
-function changeDate(delta) {
-    currentDate.setDate(currentDate.getDate() + delta);
-    updateUI();
-}
-
-// ============ Eventos ============
-function initEvents() {
-    // Navegação de data
-    document.getElementById('prev-day').addEventListener('click', () => changeDate(-1));
-    document.getElementById('next-day').addEventListener('click', () => changeDate(1));
-
-    // Busca
-    const searchInput = document.getElementById('food-search');
-    searchInput.addEventListener('input', (e) => {
-        const results = searchFoods(e.target.value);
-        renderSearchResults(results);
-    });
-
-    // Fechar busca ao clicar fora
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('.search-container')) {
-            document.getElementById('search-results').classList.add('hidden');
+    const portfolio = getActivePortfolio();
+    if (type === 'SELL') {
+        const positions = computePositions(portfolio.transactions);
+        const pos = positions.find(p => p.ticker === ticker);
+        if (!pos || pos.quantity < quantity) {
+            errEl.textContent = `Não tens ${quantity} de ${ticker} para vender (disponível: ${pos ? fmtQty(pos.quantity) : 0}).`;
+            errEl.classList.remove('hidden');
+            return;
         }
+    }
+
+    portfolio.transactions.push({ id: uid(), type, date, ticker, quantity, price });
+    save();
+    closeTxModal();
+    render();
+}
+
+// ===== Modal: nome do portefólio =====
+let nameModalMode = 'new'; // 'new' | 'rename'
+
+function openNameModal(mode) {
+    nameModalMode = mode;
+    const title = document.getElementById('name-modal-title');
+    const input = document.getElementById('portfolio-name-input');
+    if (mode === 'new') {
+        title.textContent = 'Novo Portefólio';
+        input.value = '';
+    } else {
+        title.textContent = 'Renomear Portefólio';
+        input.value = getActivePortfolio()?.name || '';
+    }
+    document.getElementById('name-modal').classList.remove('hidden');
+    input.focus();
+    input.select();
+}
+
+function closeNameModal() {
+    document.getElementById('name-modal').classList.add('hidden');
+}
+
+function savePortfolioName() {
+    const name = document.getElementById('portfolio-name-input').value.trim();
+    if (!name) return;
+    if (nameModalMode === 'new') {
+        const id = uid();
+        state.portfolios[id] = { id, name, transactions: [] };
+        state.activePortfolioId = id;
+    } else {
+        getActivePortfolio().name = name;
+    }
+    save();
+    closeNameModal();
+    render();
+}
+
+function deletePortfolio() {
+    const portfolio = getActivePortfolio();
+    if (!portfolio) return;
+    const ids = Object.keys(state.portfolios);
+    if (ids.length === 1) {
+        alert('Tens que ter pelo menos um portefólio.');
+        return;
+    }
+    if (!confirm(`Eliminar o portefólio "${portfolio.name}" e todas as suas transações?`)) return;
+    delete state.portfolios[portfolio.id];
+    state.activePortfolioId = Object.keys(state.portfolios)[0];
+    save();
+    render();
+}
+
+// ===== Init =====
+function attachEvents() {
+    document.getElementById('portfolio-select').addEventListener('change', (e) => {
+        state.activePortfolioId = e.target.value;
+        save();
+        render();
+    });
+    document.getElementById('new-portfolio').addEventListener('click', () => openNameModal('new'));
+    document.getElementById('rename-portfolio').addEventListener('click', () => openNameModal('rename'));
+    document.getElementById('delete-portfolio').addEventListener('click', deletePortfolio);
+
+    document.getElementById('refresh-prices').addEventListener('click', refreshPrices);
+    document.getElementById('add-transaction').addEventListener('click', openTxModal);
+
+    document.getElementById('tx-cancel').addEventListener('click', closeTxModal);
+    document.getElementById('tx-save').addEventListener('click', saveTx);
+    document.getElementById('tx-fetch-price').addEventListener('click', fetchPriceForModal);
+    document.getElementById('tx-quantity').addEventListener('input', updateTxPreview);
+    document.getElementById('tx-price').addEventListener('input', updateTxPreview);
+
+    document.getElementById('name-cancel').addEventListener('click', closeNameModal);
+    document.getElementById('name-save').addEventListener('click', savePortfolioName);
+    document.getElementById('portfolio-name-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') savePortfolioName();
     });
 
-    // Modal
-    document.getElementById('modal-quantity').addEventListener('input', updateModalPreview);
-    document.getElementById('modal-add').addEventListener('click', addFoodToMeal);
-    document.getElementById('modal-cancel').addEventListener('click', closeModal);
-    document.getElementById('add-modal').addEventListener('click', (e) => {
-        if (e.target === document.getElementById('add-modal')) closeModal();
-    });
-
-    // Remover itens (delegação de eventos)
-    document.querySelector('.meals-section').addEventListener('click', (e) => {
-        if (e.target.classList.contains('btn-remove')) {
-            const meal = e.target.dataset.meal;
-            const index = parseInt(e.target.dataset.index);
-            removeFood(meal, index);
-        }
-    });
-
-    // Configurações
-    document.getElementById('toggle-settings').addEventListener('click', () => {
-        document.getElementById('settings-panel').classList.toggle('hidden');
-    });
-
-    document.getElementById('save-goal').addEventListener('click', () => {
-        const newGoal = parseInt(document.getElementById('goal-input').value);
-        if (newGoal >= 500 && newGoal <= 10000) {
-            dailyGoal = newGoal;
-            saveGoal(dailyGoal);
-            updateUI();
-            document.getElementById('settings-panel').classList.add('hidden');
-        }
-    });
-
-    document.getElementById('clear-today').addEventListener('click', () => {
-        if (confirm('Tem certeza que deseja limpar todos os alimentos do dia?')) {
-            const key = getStorageKey(currentDate);
-            localStorage.removeItem(key);
-            updateUI();
-        }
-    });
-
-    // Teclado - Enter no modal
-    document.getElementById('modal-quantity').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') addFoodToMeal();
-    });
-
-    // Teclado - Escape fecha modal
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeModal();
+    document.querySelectorAll('.modal').forEach(m => {
+        m.addEventListener('click', (e) => {
+            if (e.target === m) m.classList.add('hidden');
+        });
     });
 }
 
-// ============ Inicialização ============
 function init() {
-    dailyGoal = loadGoal();
-    initEvents();
-    updateUI();
+    load();
+    ensureInitialPortfolio();
+    attachEvents();
+    render();
 }
 
-document.addEventListener('DOMContentLoaded', init);
+init();

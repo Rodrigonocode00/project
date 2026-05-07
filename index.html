@@ -1,132 +1,151 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-PT">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Controle de Calorias</title>
+    <title>Stock Portfolio Tracker</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
     <div class="app-container">
         <header>
-            <h1>🍎 Controle de Calorias</h1>
-            <div class="date-nav">
-                <button id="prev-day" class="btn-nav">&larr;</button>
-                <span id="current-date"></span>
-                <button id="next-day" class="btn-nav">&rarr;</button>
+            <h1>📈 Stock Portfolio Tracker</h1>
+            <div class="portfolio-nav">
+                <select id="portfolio-select"></select>
+                <button id="new-portfolio" class="btn-secondary" title="Novo portefólio">＋</button>
+                <button id="rename-portfolio" class="btn-secondary" title="Renomear">✎</button>
+                <button id="delete-portfolio" class="btn-danger" title="Eliminar">🗑</button>
             </div>
         </header>
 
         <section class="summary-card">
-            <div class="calorie-ring">
-                <svg viewBox="0 0 120 120">
-                    <circle class="ring-bg" cx="60" cy="60" r="54" />
-                    <circle class="ring-progress" id="calorie-ring" cx="60" cy="60" r="54" />
-                </svg>
-                <div class="ring-text">
-                    <span id="calories-consumed" class="big-number">0</span>
-                    <span class="label">de <span id="calories-goal">2000</span> kcal</span>
+            <div class="summary-row">
+                <div class="stat">
+                    <span class="stat-label">Valor de Mercado</span>
+                    <span class="stat-value" id="market-value">€0.00</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Investido</span>
+                    <span class="stat-value" id="invested-value">€0.00</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">P&L Total</span>
+                    <span class="stat-value" id="total-pl">€0.00</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Retorno</span>
+                    <span class="stat-value" id="total-return">0.00%</span>
                 </div>
             </div>
-            <div class="macro-summary">
-                <div class="macro">
-                    <span class="macro-value" id="total-protein">0g</span>
-                    <span class="macro-label">Proteínas</span>
-                </div>
-                <div class="macro">
-                    <span class="macro-value" id="total-carbs">0g</span>
-                    <span class="macro-label">Carboidratos</span>
-                </div>
-                <div class="macro">
-                    <span class="macro-value" id="total-fat">0g</span>
-                    <span class="macro-label">Gorduras</span>
-                </div>
-            </div>
-        </section>
-
-        <section class="add-food-section">
-            <div class="search-container">
-                <input type="text" id="food-search" placeholder="Buscar alimento..." autocomplete="off">
-                <div id="search-results" class="search-results hidden"></div>
+            <div class="actions-row">
+                <button id="refresh-prices" class="btn-primary">🔄 Atualizar preços</button>
+                <button id="add-transaction" class="btn-primary">＋ Nova transação</button>
+                <span id="last-update" class="muted"></span>
             </div>
         </section>
 
-        <section class="meals-section">
-            <div class="meal-group" data-meal="cafe">
-                <div class="meal-header">
-                    <span>☕ Café da Manhã</span>
-                    <span class="meal-calories" id="cafe-calories">0 kcal</span>
-                </div>
-                <div class="meal-items" id="cafe-items"></div>
-            </div>
-
-            <div class="meal-group" data-meal="almoco">
-                <div class="meal-header">
-                    <span>🍽️ Almoço</span>
-                    <span class="meal-calories" id="almoco-calories">0 kcal</span>
-                </div>
-                <div class="meal-items" id="almoco-items"></div>
-            </div>
-
-            <div class="meal-group" data-meal="jantar">
-                <div class="meal-header">
-                    <span>🌙 Jantar</span>
-                    <span class="meal-calories" id="jantar-calories">0 kcal</span>
-                </div>
-                <div class="meal-items" id="jantar-items"></div>
-            </div>
-
-            <div class="meal-group" data-meal="lanches">
-                <div class="meal-header">
-                    <span>🍪 Lanches</span>
-                    <span class="meal-calories" id="lanches-calories">0 kcal</span>
-                </div>
-                <div class="meal-items" id="lanches-items"></div>
+        <section class="positions-section">
+            <h2>Posições</h2>
+            <div class="table-wrapper">
+                <table id="positions-table">
+                    <thead>
+                        <tr>
+                            <th>Ticker</th>
+                            <th>Qtd</th>
+                            <th>Preço Médio</th>
+                            <th>Preço Atual</th>
+                            <th>Valor</th>
+                            <th>P&L</th>
+                            <th>%</th>
+                        </tr>
+                    </thead>
+                    <tbody id="positions-tbody"></tbody>
+                </table>
+                <p id="no-positions" class="muted hidden">Sem posições. Adiciona uma transação de compra para começares.</p>
             </div>
         </section>
 
-        <section class="settings-section">
-            <button id="toggle-settings" class="btn-settings">⚙️ Configurações</button>
-            <div id="settings-panel" class="settings-panel hidden">
-                <label>
-                    Meta diária (kcal):
-                    <input type="number" id="goal-input" min="500" max="10000" value="2000">
-                </label>
-                <button id="save-goal" class="btn-primary">Salvar</button>
-                <button id="clear-today" class="btn-danger">Limpar dia atual</button>
+        <section class="transactions-section">
+            <h2>Histórico de Transações</h2>
+            <div class="table-wrapper">
+                <table id="transactions-table">
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Tipo</th>
+                            <th>Ticker</th>
+                            <th>Qtd</th>
+                            <th>Preço</th>
+                            <th>Total</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="transactions-tbody"></tbody>
+                </table>
+                <p id="no-transactions" class="muted hidden">Sem transações.</p>
             </div>
         </section>
     </div>
 
-    <!-- Modal para adicionar alimento -->
-    <div id="add-modal" class="modal hidden">
+    <!-- Modal: nova transação -->
+    <div id="tx-modal" class="modal hidden">
         <div class="modal-content">
-            <h3 id="modal-food-name"></h3>
-            <p id="modal-food-info"></p>
-            <label>
-                Quantidade (g):
-                <input type="number" id="modal-quantity" value="100" min="1">
-            </label>
-            <label>
-                Refeição:
-                <select id="modal-meal">
-                    <option value="cafe">Café da Manhã</option>
-                    <option value="almoco">Almoço</option>
-                    <option value="jantar">Jantar</option>
-                    <option value="lanches">Lanches</option>
-                </select>
-            </label>
-            <div class="modal-preview">
-                <span>Calorias: <strong id="modal-calories-preview">0</strong> kcal</span>
+            <h3>Nova Transação</h3>
+            <div class="form-row">
+                <label>
+                    Tipo
+                    <select id="tx-type">
+                        <option value="BUY">Compra</option>
+                        <option value="SELL">Venda</option>
+                    </select>
+                </label>
+                <label>
+                    Data
+                    <input type="date" id="tx-date">
+                </label>
             </div>
+            <label>
+                Ticker (ex: AAPL, MSFT, VWCE.DE)
+                <input type="text" id="tx-ticker" placeholder="AAPL" autocomplete="off">
+            </label>
+            <div class="form-row">
+                <label>
+                    Quantidade
+                    <input type="number" id="tx-quantity" min="0" step="any" placeholder="10">
+                </label>
+                <label>
+                    Preço por ação
+                    <input type="number" id="tx-price" min="0" step="any" placeholder="150.00">
+                </label>
+            </div>
+            <button id="tx-fetch-price" class="btn-secondary btn-small">Obter preço atual</button>
+            <div class="modal-preview">
+                Total: <strong id="tx-total-preview">€0.00</strong>
+            </div>
+            <p id="tx-error" class="error hidden"></p>
             <div class="modal-actions">
-                <button id="modal-cancel" class="btn-secondary">Cancelar</button>
-                <button id="modal-add" class="btn-primary">Adicionar</button>
+                <button id="tx-cancel" class="btn-secondary">Cancelar</button>
+                <button id="tx-save" class="btn-primary">Guardar</button>
             </div>
         </div>
     </div>
 
-    <script src="foods.js"></script>
+    <!-- Modal: nome do portefólio -->
+    <div id="name-modal" class="modal hidden">
+        <div class="modal-content">
+            <h3 id="name-modal-title">Novo Portefólio</h3>
+            <label>
+                Nome
+                <input type="text" id="portfolio-name-input" placeholder="O meu portefólio">
+            </label>
+            <div class="modal-actions">
+                <button id="name-cancel" class="btn-secondary">Cancelar</button>
+                <button id="name-save" class="btn-primary">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="api.js"></script>
     <script src="app.js"></script>
 </body>
 </html>
