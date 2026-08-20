@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meta Ads Analyzer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>Meta Ads Analyzer</h1>
+    <p>Pesquise a Meta Ad Library API por palavra-chave e veja quais anúncios têm mais impressões e quais criativos são mais reutilizados.</p>
+  </header>
+
+  <main>
+    <form id="search-form">
+      <div class="field">
+        <label for="keywords">Palavras-chave</label>
+        <input type="text" id="keywords" name="keywords" placeholder="ex: curso de inglês online" required />
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="countries">Países (códigos separados por vírgula)</label>
+          <input type="text" id="countries" name="countries" value="BR" placeholder="BR,PT,US" />
+        </div>
+
+        <div class="field">
+          <label for="mediaType">Tipo de mídia</label>
+          <select id="mediaType" name="mediaType">
+            <option value="ALL">Todos</option>
+            <option value="IMAGE">Imagem</option>
+            <option value="VIDEO">Vídeo</option>
+            <option value="MEME">Meme</option>
+            <option value="NONE">Somente texto</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="adType">Categoria do anúncio</label>
+          <select id="adType" name="adType">
+            <option value="ALL">Todos</option>
+            <option value="POLITICAL_AND_ISSUE_ADS">Político / de interesse público</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="activeStatus">Status</label>
+          <select id="activeStatus" name="activeStatus">
+            <option value="ACTIVE">Ativos</option>
+            <option value="INACTIVE">Inativos</option>
+            <option value="ALL">Todos</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="maxPages">Páginas a buscar (~100 anúncios cada)</label>
+          <input type="number" id="maxPages" name="maxPages" min="1" max="10" value="3" />
+        </div>
+      </div>
+
+      <button type="submit" id="submit-btn">Buscar</button>
+    </form>
+
+    <section id="status" class="status" hidden></section>
+
+    <section id="results" hidden>
+      <div class="summary" id="summary"></div>
+
+      <h2>Anúncios com mais impressões</h2>
+      <div class="table-wrap">
+        <table id="top-table">
+          <thead>
+            <tr>
+              <th>Página</th>
+              <th>Texto do anúncio</th>
+              <th>Impressões (estimativa)</th>
+              <th>Gasto (estimativa)</th>
+              <th>Início</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h2>Criativos mais reutilizados</h2>
+      <p class="hint">Anúncios diferentes (públicos/segmentações distintas) que usam o mesmo texto/criativo, agrupados abaixo.</p>
+      <div class="table-wrap">
+        <table id="groups-table">
+          <thead>
+            <tr>
+              <th>Texto do criativo</th>
+              <th>Nº de anúncios</th>
+              <th>Páginas</th>
+              <th>Impressões totais (estimativa)</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
