@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meta Ads Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">M</div>
+        <div>
+          <div class="brand-name">Meta Ads</div>
+          <div class="brand-sub">Analyzer</div>
+        </div>
+      </div>
+      <nav class="tabs">
+        <button class="tab active" data-tab="search">
+          <span class="tab-icon">🔍</span> Pesquisa
+        </button>
+        <button class="tab" data-tab="scaled">
+          <span class="tab-icon">📈</span> Perfil Escalado
+        </button>
+      </nav>
+      <div class="sidebar-foot">Uso local · dados no seu computador</div>
+    </aside>
+
+    <main class="content">
+      <!-- ================= ABA PESQUISA ================= -->
+      <section class="panel active" id="tab-search">
+        <header class="panel-head">
+          <h1>Pesquisa de anúncios</h1>
+          <p>Busque na Biblioteca de Anúncios da Meta por palavra-chave e veja os anúncios com mais impressões e os criativos mais reutilizados.</p>
+        </header>
+
+        <form id="search-form" class="card form">
+          <div class="field full">
+            <label for="keywords">Palavras-chave</label>
+            <input type="text" id="keywords" placeholder="ex: curso de inglês online" required />
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="countries">Países (ISO-2, separados por vírgula)</label>
+              <input type="text" id="countries" value="BR" placeholder="BR,PT,US" />
+            </div>
+            <div class="field">
+              <label for="mediaType">Tipo de mídia</label>
+              <select id="mediaType">
+                <option value="ALL">Todos</option>
+                <option value="IMAGE">Imagem</option>
+                <option value="VIDEO">Vídeo</option>
+                <option value="MEME">Meme</option>
+                <option value="NONE">Somente texto</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="adType">Categoria</label>
+              <select id="adType">
+                <option value="ALL">Todos</option>
+                <option value="POLITICAL_AND_ISSUE_ADS">Político / interesse público</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="activeStatus">Status</label>
+              <select id="activeStatus">
+                <option value="ACTIVE">Ativos</option>
+                <option value="INACTIVE">Inativos</option>
+                <option value="ALL">Todos</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="maxPages">Páginas (~100 anúncios cada)</label>
+              <input type="number" id="maxPages" min="1" max="10" value="3" />
+            </div>
+          </div>
+
+          <button type="submit" id="submit-btn" class="btn primary">Buscar anúncios</button>
+        </form>
+
+        <div id="search-status" class="status" hidden></div>
+
+        <div id="search-results" hidden>
+          <div class="stats" id="search-stats"></div>
+
+          <div class="section-head">
+            <h2>Anúncios com mais impressões</h2>
+          </div>
+          <div class="card table-wrap">
+            <table id="top-table">
+              <thead>
+                <tr>
+                  <th>Página</th>
+                  <th>Texto do anúncio</th>
+                  <th>Impressões</th>
+                  <th>Gasto</th>
+                  <th>Início</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="section-head">
+            <h2>Criativos mais reutilizados</h2>
+            <span class="hint">Mesma peça rodando em vários anúncios/segmentações.</span>
+          </div>
+          <div class="card table-wrap">
+            <table id="groups-table">
+              <thead>
+                <tr>
+                  <th>Texto do criativo</th>
+                  <th>Nº de anúncios</th>
+                  <th>Páginas</th>
+                  <th>Impressões totais</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="section-head">
+            <h2>Perfis encontrados</h2>
+            <span class="hint">Adicione perfis à aba “Perfil Escalado” para acompanhar a escalada.</span>
+          </div>
+          <div class="card table-wrap">
+            <table id="pages-table">
+              <thead>
+                <tr>
+                  <th>Perfil</th>
+                  <th>Anúncios nesta busca</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= ABA PERFIL ESCALADO ================= -->
+      <section class="panel" id="tab-scaled">
+        <header class="panel-head">
+          <h1>Perfil Escalado</h1>
+          <p>Acompanhe perfis ao longo do tempo: quantos anúncios ativos têm agora e se aumentaram (escalaram) desde a última checagem.</p>
+        </header>
+
+        <form id="add-profile-form" class="card form">
+          <div class="grid">
+            <div class="field">
+              <label for="profile-id">ID da página</label>
+              <input type="text" id="profile-id" placeholder="ex: 1234567890" required />
+            </div>
+            <div class="field">
+              <label for="profile-name">Nome (opcional)</label>
+              <input type="text" id="profile-name" placeholder="ex: Minha Marca" />
+            </div>
+            <div class="field">
+              <label for="profile-countries">Países</label>
+              <input type="text" id="profile-countries" value="BR" placeholder="BR,PT" />
+            </div>
+          </div>
+          <div class="row-actions">
+            <button type="submit" class="btn primary">Adicionar perfil</button>
+            <button type="button" id="refresh-all-btn" class="btn ghost">Atualizar todos</button>
+          </div>
+          <p class="hint">Dica: você pode adicionar perfis direto da aba “Pesquisa”, na tabela “Perfis encontrados”.</p>
+        </form>
+
+        <div id="scheduler-bar" class="scheduler" hidden></div>
+
+        <div id="scaled-status" class="status" hidden></div>
+
+        <div id="profiles-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
