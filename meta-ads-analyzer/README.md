@@ -1,11 +1,27 @@
 # Meta Ads Analyzer
 
-Ferramenta para pesquisar a **Meta Ad Library API** por palavra-chave e analisar:
+Ferramenta local para pesquisar a **Meta Ad Library API** por palavra-chave e
+analisar anúncios. Tem duas abas:
+
+**1. Pesquisa**
 
 - os anúncios com mais impressões (faixa estimada pela Meta);
 - quantos anúncios diferentes reutilizam o mesmo texto/criativo (mesma peça
   rodando em várias campanhas/segmentações);
-- filtro por tipo de mídia: **imagem**, **vídeo**, meme ou somente texto.
+- filtro por tipo de mídia: **imagem**, **vídeo**, meme ou somente texto;
+- lista dos perfis encontrados, com botão para começar a acompanhá-los.
+
+**2. Perfil Escalado**
+
+- watchlist de perfis (páginas) que você quer monitorar;
+- a cada "checagem", conta os anúncios **ativos** do perfil (total, imagem e
+  vídeo) e guarda um snapshot datado;
+- mostra se o perfil **escalou** (aumentou o número de anúncios) ou reduziu
+  desde a última checagem, com histórico completo;
+- ordena os perfis por quem mais escalou.
+
+Os dados da watchlist ficam num arquivo local (`data/watchlist.json`), nunca
+saem da sua máquina.
 
 O token de acesso fica apenas no servidor (`.env`), nunca é exposto ao
 navegador — o frontend chama sempre `/api/search` no seu próprio backend.
@@ -61,6 +77,28 @@ Os resultados aparecem em duas tabelas:
 - **Criativos mais reutilizados**: anúncios agrupados pelo mesmo texto de
   criativo, mostrando quantos anúncios distintos usam aquele conteúdo e a
   soma estimada de impressões do grupo.
+- **Perfis encontrados**: cada perfil da busca com um botão **+ Acompanhar**
+  que o adiciona à aba "Perfil Escalado".
+
+## 5. Perfil Escalado (monitoramento)
+
+Nesta aba você acompanha perfis ao longo do tempo:
+
+1. Adicione um perfil pelo **ID da página** (ou clique em **+ Acompanhar** na
+   aba Pesquisa, que já preenche o ID automaticamente).
+2. Clique em **Atualizar** (ou **Atualizar todos**) para fazer uma checagem: a
+   ferramenta consulta a Ad Library e conta quantos anúncios **ativos** o
+   perfil tem naquele momento (total, imagem e vídeo).
+3. Cada checagem vira um snapshot datado. A ferramenta compara com a checagem
+   anterior e mostra se o perfil **escalou** (▲), **reduziu** (▼) ou ficou
+   estável. O histórico completo fica disponível em cada card.
+
+> Como achar o **Page ID**: ele aparece na tabela "Perfis encontrados" da aba
+> Pesquisa (o número após `#`). Faça uma busca por uma palavra-chave da marca
+> e use o botão **+ Acompanhar**.
+>
+> Para uma foto mais fiel da escalada, rode as checagens periodicamente (ex.:
+> uma vez por dia) — cada execução acrescenta um ponto ao histórico.
 
 ## Detalhes técnicos
 

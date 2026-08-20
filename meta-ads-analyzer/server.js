@@ -2,10 +2,15 @@ require('dotenv').config();
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
+const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v20.0';
+const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}/ads_archive`;
+
+const DATA_DIR = path.join(__dirname, 'data');
+const WATCHLIST_FILE = path.join(DATA_DIR, 'watchlist.json');
 
 const FIELDS = [
   'id',
@@ -27,7 +32,47 @@ const FIELDS = [
   'estimated_audience_size',
 ].join(',');
 
+app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------------------------------------------------------------------------
+// Armazenamento local (arquivo JSON) da watchlist de perfis.
+// ---------------------------------------------------------------------------
+function ensureDataDir() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function loadWatchlist() {
+  try {
+    ensureDataDir();
+    if (!fs.existsSync(WATCHLIST_FILE)) return {};
+    const raw = fs.readFileSync(WATCHLIST_FILE, 'utf8');
+    return raw.trim() ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error('Falha ao ler watchlist:', err.message);
+    return {};
+  }
+}
+
+function saveWatchlist(data) {
+  ensureDataDir();
+  fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(data, null, 2), 'utf8');
+}
+
+// ---------------------------------------------------------------------------
+// Helpers da Graph API.
+// ---------------------------------------------------------------------------
+function getToken() {
+  return process.env.META_ACCESS_TOKEN;
+}
+
+function parseCountries(countries) {
+  const list = String(countries || 'BR')
+    .split(',')
+    .map((c) => c.trim().toUpperCase())
+    .filter(Boolean);
+  return list.length ? list : ['BR'];
+}
 
 // Ponto medio de uma faixa {lower_bound, upper_bound} retornada pela API.
 function midpoint(range) {
@@ -44,13 +89,51 @@ function creativeSignature(ad) {
   const body = (ad.ad_creative_bodies || []).join(' || ').trim().toLowerCase();
   const title = (ad.ad_creative_link_titles || []).join(' || ').trim().toLowerCase();
   const desc = (ad.ad_creative_link_descriptions || []).join(' || ').trim().toLowerCase();
-  const raw = `${body}${title}${desc}`;
+  const raw = `${body}${title}${desc}`;
   return crypto.createHash('sha1').update(raw).digest('hex');
 }
 
+// Busca paginada generica. Retorna { ads, capped }.
+async function fetchAds(params, maxPages) {
+  let url = `${GRAPH_BASE}?${params.toString()}`;
+  const ads = [];
+  let pages = 0;
+  while (url && pages < maxPages) {
+    const resp = await fetch(url);
+    const data = await resp.json();
+    if (!resp.ok) {
+      const message = data && data.error ? data.error.message : `Erro HTTP ${resp.status}`;
+      const e = new Error(message);
+      e.status = resp.status;
+      throw e;
+    }
+    ads.push(...(data.data || []));
+    url = data.paging && data.paging.next ? data.paging.next : null;
+    pages += 1;
+  }
+  return { ads, capped: Boolean(url), pages };
+}
+
+// Conta anuncios ATIVOS de uma pagina, opcionalmente por tipo de midia.
+async function countActiveAdsByPage({ pageId, countries, mediaType, maxPages }) {
+  const params = new URLSearchParams({
+    access_token: getToken(),
+    search_page_ids: JSON.stringify([String(pageId)]),
+    ad_reached_countries: JSON.stringify(parseCountries(countries)),
+    ad_active_status: 'ACTIVE',
+    media_type: mediaType || 'ALL',
+    fields: 'id',
+    limit: '100',
+  });
+  const { ads, capped } = await fetchAds(params, maxPages);
+  return { count: ads.length, capped };
+}
+
+// ---------------------------------------------------------------------------
+// Endpoint de busca por palavra-chave.
+// ---------------------------------------------------------------------------
 app.get('/api/search', async (req, res) => {
-  const token = process.env.META_ACCESS_TOKEN;
-  if (!token) {
+  if (!getToken()) {
     return res.status(500).json({
       error: 'META_ACCESS_TOKEN nao configurado no servidor. Veja o README para gerar um token.',
     });
@@ -84,16 +167,11 @@ app.get('/api/search', async (req, res) => {
   }
 
   const pagesToFetch = Math.min(Math.max(parseInt(maxPages, 10) || 1, 1), 10);
-  const countryList = countries
-    .split(',')
-    .map((c) => c.trim().toUpperCase())
-    .filter(Boolean);
 
-  const baseUrl = `https://graph.facebook.com/${GRAPH_VERSION}/ads_archive`;
   const params = new URLSearchParams({
-    access_token: token,
+    access_token: getToken(),
     search_terms: q,
-    ad_reached_countries: JSON.stringify(countryList.length ? countryList : ['BR']),
+    ad_reached_countries: JSON.stringify(parseCountries(countries)),
     ad_type: adType,
     ad_active_status: activeStatus,
     media_type: mediaType,
@@ -101,24 +179,15 @@ app.get('/api/search', async (req, res) => {
     limit: '100',
   });
 
-  let url = `${baseUrl}?${params.toString()}`;
-  const allAds = [];
-  let pageCount = 0;
-
+  let allAds;
+  let pagesFetched;
   try {
-    while (url && pageCount < pagesToFetch) {
-      const resp = await fetch(url);
-      const data = await resp.json();
-      if (!resp.ok) {
-        const message = data && data.error ? data.error.message : `Erro HTTP ${resp.status}`;
-        return res.status(resp.status).json({ error: message });
-      }
-      allAds.push(...(data.data || []));
-      url = data.paging && data.paging.next ? data.paging.next : null;
-      pageCount += 1;
-    }
+    const result = await fetchAds(params, pagesToFetch);
+    allAds = result.ads;
+    pagesFetched = result.pages;
   } catch (err) {
-    return res.status(502).json({ error: `Falha ao contatar a Meta Ad Library API: ${err.message}` });
+    const status = err.status || 502;
+    return res.status(status).json({ error: err.message });
   }
 
   const adsWithMetrics = allAds.map((ad) => ({
@@ -133,6 +202,7 @@ app.get('/api/search', async (req, res) => {
     .slice(0, 50)
     .map((ad) => ({
       id: ad.id,
+      pageId: ad.page_id,
       pageName: ad.page_name,
       text: (ad.ad_creative_bodies || [])[0] || (ad.ad_creative_link_titles || [])[0] || '(sem texto)',
       impressionsLower: ad.impressions ? Number(ad.impressions.lower_bound) : null,
@@ -178,13 +248,105 @@ app.get('/api/search', async (req, res) => {
     .sort((a, b) => b.adCount - a.adCount)
     .slice(0, 50);
 
+  // Agregacao por pagina/perfil, util para escolher quem acompanhar.
+  const pagesMap = new Map();
+  for (const ad of adsWithMetrics) {
+    if (!ad.page_id) continue;
+    if (!pagesMap.has(ad.page_id)) {
+      pagesMap.set(ad.page_id, { pageId: ad.page_id, pageName: ad.page_name, adCount: 0 });
+    }
+    pagesMap.get(ad.page_id).adCount += 1;
+  }
+  const pages = [...pagesMap.values()].sort((a, b) => b.adCount - a.adCount).slice(0, 50);
+
   res.json({
     totalAdsFetched: allAds.length,
-    pagesFetched: pageCount,
+    pagesFetched,
     impressionsAvailable: topByImpressions.length > 0,
     topByImpressions,
     groups,
+    pages,
   });
+});
+
+// ---------------------------------------------------------------------------
+// Endpoints da watchlist ("Perfil Escalado").
+// ---------------------------------------------------------------------------
+app.get('/api/watchlist', (req, res) => {
+  const wl = loadWatchlist();
+  res.json({ profiles: Object.values(wl) });
+});
+
+app.post('/api/watchlist', (req, res) => {
+  const { pageId, pageName, countries } = req.body || {};
+  if (!pageId) return res.status(400).json({ error: 'pageId e obrigatorio.' });
+
+  const wl = loadWatchlist();
+  const id = String(pageId);
+  if (!wl[id]) {
+    wl[id] = {
+      pageId: id,
+      pageName: pageName || id,
+      countries: parseCountries(countries).join(','),
+      addedAt: new Date().toISOString(),
+      snapshots: [],
+    };
+  } else {
+    if (pageName) wl[id].pageName = pageName;
+    if (countries) wl[id].countries = parseCountries(countries).join(',');
+  }
+  saveWatchlist(wl);
+  res.json({ profile: wl[id] });
+});
+
+app.delete('/api/watchlist/:pageId', (req, res) => {
+  const wl = loadWatchlist();
+  const id = String(req.params.pageId);
+  if (wl[id]) {
+    delete wl[id];
+    saveWatchlist(wl);
+  }
+  res.json({ ok: true });
+});
+
+// Faz uma nova checagem: conta anuncios ativos (total, imagem e video) e
+// guarda um snapshot datado para acompanhar a escalada do perfil.
+app.post('/api/watchlist/:pageId/refresh', async (req, res) => {
+  if (!getToken()) {
+    return res.status(500).json({ error: 'META_ACCESS_TOKEN nao configurado no servidor.' });
+  }
+
+  const wl = loadWatchlist();
+  const id = String(req.params.pageId);
+  const profile = wl[id];
+  if (!profile) return res.status(404).json({ error: 'Perfil nao esta na watchlist.' });
+
+  const maxPages = 15;
+  try {
+    const [total, image, video] = await Promise.all([
+      countActiveAdsByPage({ pageId: id, countries: profile.countries, mediaType: 'ALL', maxPages }),
+      countActiveAdsByPage({ pageId: id, countries: profile.countries, mediaType: 'IMAGE', maxPages }),
+      countActiveAdsByPage({ pageId: id, countries: profile.countries, mediaType: 'VIDEO', maxPages }),
+    ]);
+
+    const snapshot = {
+      timestamp: new Date().toISOString(),
+      total: total.count,
+      totalCapped: total.capped,
+      image: image.count,
+      video: video.count,
+    };
+    profile.snapshots.push(snapshot);
+    // Mantem no maximo 200 snapshots por perfil.
+    if (profile.snapshots.length > 200) {
+      profile.snapshots = profile.snapshots.slice(-200);
+    }
+    saveWatchlist(wl);
+    res.json({ profile });
+  } catch (err) {
+    const status = err.status || 502;
+    return res.status(status).json({ error: err.message });
+  }
 });
 
 app.listen(PORT, () => {
