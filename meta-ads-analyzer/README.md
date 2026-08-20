@@ -100,6 +100,23 @@ Nesta aba você acompanha perfis ao longo do tempo:
 > Para uma foto mais fiel da escalada, rode as checagens periodicamente (ex.:
 > uma vez por dia) — cada execução acrescenta um ponto ao histórico.
 
+### Checagem automática
+
+O servidor pode atualizar todos os perfis sozinho, sem você clicar. Controle
+pelo `.env`:
+
+```
+AUTO_REFRESH_HOURS=24   # a cada 24h (padrão). Use 0 para desativar.
+```
+
+Enquanto o servidor estiver rodando (`npm start`), ele refaz a checagem de
+todos os perfis no intervalo definido e vai acumulando o histórico. A aba
+"Perfil Escalado" mostra uma barra com o status (ativa/desativada, última e
+próxima checagem) e um botão **Checar agora** para disparar na hora.
+
+> Observação: a checagem automática só roda com o servidor ligado. Se você
+> fechar o terminal, ela para até você rodar `npm start` de novo.
+
 ## Detalhes técnicos
 
 - Backend: Node.js + Express (`server.js`), faz proxy para

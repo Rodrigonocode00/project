@@ -321,26 +321,8 @@ app.post('/api/watchlist/:pageId/refresh', async (req, res) => {
   const profile = wl[id];
   if (!profile) return res.status(404).json({ error: 'Perfil nao esta na watchlist.' });
 
-  const maxPages = 15;
   try {
-    const [total, image, video] = await Promise.all([
-      countActiveAdsByPage({ pageId: id, countries: profile.countries, mediaType: 'ALL', maxPages }),
-      countActiveAdsByPage({ pageId: id, countries: profile.countries, mediaType: 'IMAGE', maxPages }),
-      countActiveAdsByPage({ pageId: id, countries: profile.countries, mediaType: 'VIDEO', maxPages }),
-    ]);
-
-    const snapshot = {
-      timestamp: new Date().toISOString(),
-      total: total.count,
-      totalCapped: total.capped,
-      image: image.count,
-      video: video.count,
-    };
-    profile.snapshots.push(snapshot);
-    // Mantem no maximo 200 snapshots por perfil.
-    if (profile.snapshots.length > 200) {
-      profile.snapshots = profile.snapshots.slice(-200);
-    }
+    await performCheck(profile);
     saveWatchlist(wl);
     res.json({ profile });
   } catch (err) {
@@ -349,6 +331,94 @@ app.post('/api/watchlist/:pageId/refresh', async (req, res) => {
   }
 });
 
+// Executa uma checagem para um perfil e adiciona um snapshot (nao salva o
+// arquivo — quem chama decide quando persistir).
+async function performCheck(profile) {
+  const maxPages = 15;
+  const [total, image, video] = await Promise.all([
+    countActiveAdsByPage({ pageId: profile.pageId, countries: profile.countries, mediaType: 'ALL', maxPages }),
+    countActiveAdsByPage({ pageId: profile.pageId, countries: profile.countries, mediaType: 'IMAGE', maxPages }),
+    countActiveAdsByPage({ pageId: profile.pageId, countries: profile.countries, mediaType: 'VIDEO', maxPages }),
+  ]);
+  const snapshot = {
+    timestamp: new Date().toISOString(),
+    total: total.count,
+    totalCapped: total.capped,
+    image: image.count,
+    video: video.count,
+  };
+  profile.snapshots.push(snapshot);
+  if (profile.snapshots.length > 200) {
+    profile.snapshots = profile.snapshots.slice(-200);
+  }
+  return snapshot;
+}
+
+// ---------------------------------------------------------------------------
+// Agendador de checagens automaticas.
+// ---------------------------------------------------------------------------
+const AUTO_REFRESH_HOURS = Number(process.env.AUTO_REFRESH_HOURS ?? 24);
+const scheduler = {
+  enabled: false,
+  intervalHours: AUTO_REFRESH_HOURS,
+  running: false,
+  lastRun: null,
+  nextRun: null,
+  lastResult: null,
+};
+
+async function runAutoRefresh() {
+  if (scheduler.running) return;
+  if (!getToken()) {
+    scheduler.lastResult = 'Sem token: checagem automatica ignorada.';
+    return;
+  }
+  scheduler.running = true;
+  const wl = loadWatchlist();
+  const profiles = Object.values(wl);
+  let ok = 0;
+  let fail = 0;
+  for (const profile of profiles) {
+    try {
+      await performCheck(profile);
+      saveWatchlist(wl); // salva a cada perfil para nao perder progresso
+      ok += 1;
+    } catch (err) {
+      fail += 1;
+      console.error(`Auto-refresh falhou para ${profile.pageId}:`, err.message);
+    }
+  }
+  scheduler.running = false;
+  scheduler.lastRun = new Date().toISOString();
+  scheduler.nextRun = new Date(Date.now() + scheduler.intervalHours * 3600 * 1000).toISOString();
+  scheduler.lastResult = `${ok} perfil(is) atualizado(s)${fail ? `, ${fail} falha(s)` : ''}.`;
+  console.log(`[auto-refresh] ${scheduler.lastResult}`);
+}
+
+function startScheduler() {
+  if (!AUTO_REFRESH_HOURS || AUTO_REFRESH_HOURS <= 0) {
+    console.log('Checagem automatica desativada (AUTO_REFRESH_HOURS=0).');
+    return;
+  }
+  scheduler.enabled = true;
+  scheduler.nextRun = new Date(Date.now() + AUTO_REFRESH_HOURS * 3600 * 1000).toISOString();
+  setInterval(runAutoRefresh, AUTO_REFRESH_HOURS * 3600 * 1000);
+  console.log(`Checagem automatica ativa: a cada ${AUTO_REFRESH_HOURS}h.`);
+}
+
+app.get('/api/scheduler', (req, res) => {
+  res.json(scheduler);
+});
+
+// Dispara uma checagem automatica agora (todos os perfis), sem esperar o timer.
+app.post('/api/scheduler/run', async (req, res) => {
+  if (!getToken()) return res.status(500).json({ error: 'META_ACCESS_TOKEN nao configurado no servidor.' });
+  if (scheduler.running) return res.status(409).json({ error: 'Ja existe uma checagem em andamento.' });
+  await runAutoRefresh();
+  res.json(scheduler);
+});
+
 app.listen(PORT, () => {
   console.log(`Meta Ads Analyzer rodando em http://localhost:${PORT}`);
+  startScheduler();
 });

@@ -275,6 +275,33 @@ td.wrap { white-space: normal; min-width: 260px; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
+/* ---------- Scheduler ---------- */
+.scheduler {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, rgba(91, 140, 255, 0.1), rgba(124, 92, 255, 0.08));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.8rem 1.1rem;
+  margin-bottom: 1.2rem;
+  font-size: 0.88rem;
+}
+
+.scheduler .sched-info { color: var(--muted); }
+.scheduler .sched-info strong { color: var(--text); }
+.sched-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 0.4rem;
+}
+.sched-dot.on { background: var(--good); box-shadow: 0 0 8px var(--good); }
+.sched-dot.off { background: var(--muted); }
+
 /* ---------- Perfil Escalado ---------- */
 .profile-card {
   background: var(--surface);

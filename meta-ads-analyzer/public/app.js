@@ -51,7 +51,10 @@ tabs.forEach((tab) => {
     const target = tab.dataset.tab;
     tabs.forEach((t) => t.classList.toggle('active', t === tab));
     panels.forEach((p) => p.classList.toggle('active', p.id === `tab-${target}`));
-    if (target === 'scaled') loadProfiles();
+    if (target === 'scaled') {
+      loadProfiles();
+      loadScheduler();
+    }
   });
 });
 
@@ -202,6 +205,53 @@ const addForm = document.getElementById('add-profile-form');
 const scaledStatus = document.getElementById('scaled-status');
 const profilesList = document.getElementById('profiles-list');
 const refreshAllBtn = document.getElementById('refresh-all-btn');
+const schedulerBar = document.getElementById('scheduler-bar');
+
+async function loadScheduler() {
+  try {
+    const resp = await fetch('/api/scheduler');
+    const s = await resp.json();
+    const dot = s.enabled ? '<span class="sched-dot on"></span>' : '<span class="sched-dot off"></span>';
+    let info;
+    if (s.enabled) {
+      info = `${dot}<span class="sched-info">Checagem automática <strong>ativa</strong> a cada <strong>${s.intervalHours}h</strong>.` +
+        (s.lastRun ? ` Última: <strong>${fmtDateTime(s.lastRun)}</strong>.` : '') +
+        (s.nextRun ? ` Próxima: <strong>${fmtDateTime(s.nextRun)}</strong>.` : '') +
+        '</span>';
+    } else {
+      info = `${dot}<span class="sched-info">Checagem automática <strong>desativada</strong> (defina <code>AUTO_REFRESH_HOURS</code> no .env).</span>`;
+    }
+    schedulerBar.innerHTML = `<div>${info}</div>
+      <button type="button" id="run-now-btn" class="btn ghost small">Checar agora</button>`;
+    schedulerBar.hidden = false;
+    document.getElementById('run-now-btn').addEventListener('click', runSchedulerNow);
+  } catch {
+    schedulerBar.hidden = true;
+  }
+}
+
+async function runSchedulerNow() {
+  const btn = document.getElementById('run-now-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Checando…';
+  }
+  setStatus(scaledStatus, 'Checando todos os perfis agora, aguarde', 'loading');
+  try {
+    const resp = await fetch('/api/scheduler/run', { method: 'POST' });
+    const data = await resp.json();
+    if (!resp.ok) {
+      setStatus(scaledStatus, data.error || 'Erro na checagem automática.', 'error');
+    } else {
+      setStatus(scaledStatus, data.lastResult || '', '');
+    }
+  } catch (err) {
+    setStatus(scaledStatus, `Falha: ${err.message}`, 'error');
+  } finally {
+    await loadProfiles();
+    await loadScheduler();
+  }
+}
 
 async function addProfile({ pageId, pageName, countries }) {
   try {
@@ -394,4 +444,7 @@ refreshAllBtn.addEventListener('click', async () => {
 });
 
 // Carrega perfis na primeira vez caso a aba já esteja ativa.
-if (document.getElementById('tab-scaled').classList.contains('active')) loadProfiles();
+if (document.getElementById('tab-scaled').classList.contains('active')) {
+  loadProfiles();
+  loadScheduler();
+}
